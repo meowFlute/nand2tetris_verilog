@@ -64,25 +64,29 @@ profile.
 | `offsetof(type, member)` | Word offset under the ABI layout rules |
 
 The `NULL` macro is integer `0` so it converts directly to both null data and
-null function pointers. `(void *)0` is also a null data pointer, but must not
-be relied on as a function-pointer conversion.
+null function pointers. Under C89, `(void *)0` is also a null pointer constant
+and must convert to a null pointer of any pointer type, including a function
+pointer. The compiler must implement that conversion even if the target uses
+different encodings for data and function pointers.
 
-`<limits.h>` values:
+`<limits.h>` values (the signed minimum macros must be defined using the
+expressions shown, which are representable in strict C89):
 
 | Macro | Value |
 |---|---:|
 | `CHAR_BIT` | 16 |
-| `CHAR_MIN` | -32768 |
+| `CHAR_MIN` | `(-32767 - 1)` |
 | `CHAR_MAX` | 32767 |
-| `SCHAR_MIN`, `SHRT_MIN`, `INT_MIN` | -32768 |
+| `SCHAR_MIN`, `SHRT_MIN`, `INT_MIN` | `(-32767 - 1)` |
 | `SCHAR_MAX`, `SHRT_MAX`, `INT_MAX` | 32767 |
 | `UCHAR_MAX`, `USHRT_MAX`, `UINT_MAX` | 65535 |
-| `LONG_MIN` | -2147483648 |
+| `LONG_MIN` | `(-2147483647L - 1L)` |
 | `LONG_MAX` | 2147483647 |
 | `ULONG_MAX` | 4294967295 |
-| `WCHAR_MIN` | 0 |
-| `WCHAR_MAX` | 65535 |
 | `MB_LEN_MAX` | 1 |
+
+`wchar_t` is provided by `<stddef.h>`, but `WCHAR_MIN` and `WCHAR_MAX` are not
+part of this C89 profile; they were added after C89.
 
 `<float.h>` values for binary32 `float` and binary64 `double`/`long double`:
 
@@ -156,14 +160,27 @@ its return status in RAM[13], and halts. This does not imply hosted `argc`,
    the ABI. Unsupported standard operations must be implemented, not silently
    approximated.
 2. Test integer promotions, signed/unsigned boundaries, shifts, conversions,
-   pointer scaling, arrays/aggregates, function and object relocations,
-   variadics, recursion, and all return classes end-to-end through ROM execution.
-3. Test binary32/binary64 constants and runtime arithmetic against a
-   target-format reference model, including subnormals, signed zero, infinity,
-   NaN canonicalization, and conversion edges.
+   pointer scaling, null function-pointer conversions (including `(void *)0`),
+   arrays/aggregates, function and object relocations, variadics, recursion,
+   and all return classes end-to-end through ROM execution.
+   Differential tests must exclude undefined behavior, including signed
+   overflow, invalid shift counts, invalid signed left shifts, division by zero,
+   and signed division with an unrepresentable quotient. Test implementation-
+   defined behavior, such as right-shifting a negative signed value, against the
+   target's documented choice rather than assuming the host's choice.
+3. Test 32-bit integer arithmetic against an independent host reference model,
+   with C target-width and signedness rules modeled explicitly. Test
+   binary32/binary64 constants and runtime arithmetic against a target-format
+   reference model (or Berkeley TestFloat where practical), including
+   subnormals, signed zero, infinity, NaN canonicalization, and conversion
+   edges.
 4. Test `<limits.h>` and `<float.h>` values against the backend representation.
-5. Verify the C89 minimum translation limits, required diagnostics, required
-   predefined macros, and freestanding header declarations.
+5. Verify with tests that vbcc's C89 mode meets the minimum translation limits
+   and required diagnostics, and supports required predefined macros and
+   freestanding header declarations. Do not duplicate frontend diagnostics or
+   translation-limit enforcement in `hack-cc`; the driver must still diagnose
+   errors in its own responsibilities, such as linking and target resource
+   limits.
 6. Verify static-RAM/stack/heap collision rejection, `malloc` failure behavior,
    ROM overflow rejection, and no MMIO allocation.
 

@@ -57,11 +57,14 @@ object format.
 - Implement encoded function-pointer values, relocations, null checks, and
   indirect calls; these paths now fail explicitly instead of jumping to an
   unencoded ROM address.
-- Replace/complete register-slot and frame handling to satisfy the documented
-  caller-clobber/reentrancy rules.
+- Complete register-slot and frame handling to satisfy the documented
+  caller-clobber/reentrancy rules. The target ABI does not maintain an `ARG`
+  register; parameter addresses are compile-time offsets from `LCL`.
 - Implement static function-pointer relocations using ROM-address-plus-one.
-- Expand the driver/linker for required diagnostics, C89 translation limits,
-  deterministic symbol handling, ROM/RAM bounds, and the selected startup ABI.
+- Verify vbcc's C89 diagnostics and minimum translation limits with focused
+  tests rather than reimplementing frontend checks in the driver. Expand the
+  driver/linker for its own responsibilities: deterministic symbol handling,
+  ROM/RAM bounds, relocations, and the selected startup ABI.
 - Preserve C file/line locations through compilation and linking so `.hack.map`
   can map ROM PCs to C source instead of the combined generated assembly
   (`<stdin>`); update the assembler/debugger to consume that metadata.
@@ -70,21 +73,30 @@ object format.
   allocator with the specified collision behavior.
 - Add target-format arithmetic tests, C89 language/diagnostic/translation-limit
   tests, linker resource-bound tests, and compiler-to-ROM tests for every
-  standard feature as it is completed.
+  standard feature as it is completed. Differential tests must avoid undefined
+  behavior; use an independent host model for 32-bit integer arithmetic and a
+  target-format reference (or Berkeley TestFloat where practical) for
+  floating-point.
 
 ## Immediate engineering sequence
 
 1. Continue auditing all `machine.c` IC cases, especially scratch-slot liveness
    across nested expressions and calls.
-2. Complete 32-bit `long` multiplication, division, modulo, shifts, and unary
-   operations with end-to-end boundary tests.
-3. Implement the finalized variadic and hidden-result ABI, then verify
-   recursion, caller cleanup, and reentrancy.
-4. Complete C89 object layout, pointer behavior, function-pointer relocations,
-   and static initialization.
-5. Implement soft-float and the `float.h` conformance values.
+2. Finalize the call-frame and variadic rules, including hidden result pointers
+   and parameter offsets from `LCL`; verify recursion, caller cleanup, and
+   reentrancy.
+3. Prioritize usable C object/control-flow features: structs and unions,
+   aggregate copies/results, function pointers, `switch`, and static
+   initialization.
+4. Complete 32-bit `long` multiplication, division, modulo, shifts, and unary
+   operations with end-to-end boundary tests, excluding undefined cases from
+   differential comparisons.
+5. Add selective runtime-helper linking and measure ROM use before implementing
+   soft-float; then implement soft-float and the `float.h` values with
+   target-format reference tests.
 6. Add the freestanding headers, `libhack`, startup/linker checks, and C89
-   conformance gates.
+   conformance gates. Verify vbcc's diagnostics and translation limits with
+   tests; keep driver checks focused on linking and target-specific limits.
 7. Carry source file/line metadata through `vbcc` and `hack-cc`, then emit C
    source locations in `.hack.map` for the TUI debugger.
 

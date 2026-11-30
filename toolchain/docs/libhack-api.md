@@ -64,7 +64,8 @@ Volatile accesses are not atomic.
 
 - Printable ASCII 0x20..0x7e draws its glyph, replacing the whole cell.
 - A negative value or value above 0x7f draws `?`.
-- `'\n'` advances one row and preserves the column.
+- `'\n'` moves to column zero of the next row, then applies normal scrolling
+  if needed. This matches C's new-line character semantics.
 - `'\r'` sets the column to zero on the current row.
 - `'\b'` moves back one cell (wrapping to the preceding row if needed) and
   erases it. At cursor (0,0), it does nothing.
@@ -101,7 +102,14 @@ void *malloc(size_t size);
 void free(void *ptr);
 ```
 
-These functions use standard C89 semantics for the specified functions:
+These declarations use standard C library names for selected functions, with
+the specified C89 semantics, but do not make `libhack` a hosted library or
+provide `<string.h>` or `<stdlib.h>`. Those standard-library identifiers remain
+reserved for external linkage in this C89 profile. A user definition that
+overrides one of them is not strictly conforming; if the toolchain chooses to
+support such overrides, that is an extension. Compiler-generated block copies,
+aggregate initialization, and zero-fill use private `__hack_` helpers or inline
+code and do not depend on these public names.
 
 - `n`, `size`, and string lengths count 16-bit C bytes/words.
 - `memcpy` has undefined behavior for overlapping source and destination.

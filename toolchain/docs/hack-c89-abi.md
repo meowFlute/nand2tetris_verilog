@@ -18,7 +18,7 @@ data words at RAM addresses 0 through 24576.
 |---|---|
 | 0 | `SP`, the upward-growing stack pointer |
 | 1 | `LCL`, active frame base |
-| 2 | `ARG`, first-parameter address for the active function |
+| 2 | Caller-clobbered scratch |
 | 3–4 | `PTR0` and `PTR1`, compiler/runtime indirect-address temporaries |
 | 5–8 | `TMP0`–`TMP3`, compiler/runtime temporaries |
 | 9–15 | Caller-clobbered scratch and return slots |
@@ -80,15 +80,16 @@ overflow with a diagnostic; it MUST NOT truncate or wrap the image.
 ## 2. Register and clobber convention
 
 `SP` and `LCL` have dedicated roles. `LCL` is restored by the callee on return.
-`ARG` and RAM 3–15 are caller-clobbered across calls; a caller that needs any of
-these values after a nested call must save them in its frame. Generated code
-and runtime helpers MUST NOT assume scratch contents survive calls.
+RAM[2..15] are caller-clobbered across calls, except that RAM[9] and RAM[13]
+carry scalar return values as described below. A caller that needs a
+caller-clobbered value after a nested call must save it in its frame. Generated
+code and runtime helpers MUST NOT assume scratch contents survive calls.
 
 | Slot | ABI role |
 |---|---|
 | RAM[0] | `SP`, next free stack word |
 | RAM[1] | `LCL`, active frame base |
-| RAM[2] | `ARG`, first explicit parameter address; unused for no-parameter functions |
+| RAM[2] | Caller-clobbered scratch |
 | RAM[3..8] | Caller-clobbered pointer/temporary slots |
 | RAM[9] | High word of a two-word scalar return |
 | RAM[10..12], RAM[14..15] | Caller-clobbered temporaries |
@@ -284,8 +285,8 @@ are 16-bit C bytes. Multiword objects are stored low word first.
    This is the implicit first argument logically, but is physically adjacent
    to the return PC.
 4. The caller pushes the raw ROM return PC and transfers control.
-5. The callee pushes old `LCL`, sets `LCL = SP`, establishes `ARG`, and
-   reserves locals and compiler temporaries above `LCL`.
+5. The callee pushes old `LCL`, sets `LCL = SP`, and reserves locals and
+   compiler temporaries above `LCL`.
 6. On return the callee discards locals by setting `SP = LCL`, restores old
    `LCL`, pops the return PC, and jumps to it. `SP` is then immediately after
    the argument block. The caller removes all explicit-argument words and the
@@ -300,17 +301,18 @@ After the callee has saved old `LCL`, the frame is:
 | -3 | Hidden result pointer, if present |
 | Below -3 | Explicit arguments when hidden result is present |
 
-Without a hidden result pointer, the first explicit argument is immediately
-below `LCL[-2]`. For first parameter size `w1 = sizeof(param1)` words:
+Parameter addresses are compile-time offsets from `LCL`; no global argument
+pointer is maintained. For parameter `i` of size `wi = sizeof(param_i)` words,
+let `Pi` be the sum of the sizes of parameters 1 through i. Its low word is at:
 
 ```text
-ARG = LCL - 2 - w1                 (no hidden result pointer)
-ARG = LCL - 3 - w1                 (with hidden result pointer)
+LCL - 2 - Pi                 (no hidden result pointer)
+LCL - 3 - Pi                 (with hidden result pointer)
 ```
 
-`ARG` points at the low word of the first explicit parameter. Later explicit
-parameters occupy successively lower addresses. `ARG` is unused in a
-no-parameter function.
+Later explicit parameters occupy successively lower addresses. The offset is
+known from the function's declared parameter types, including when parameters
+are multiword objects.
 
 ### Variadic functions
 
@@ -338,7 +340,7 @@ arguments. There are no small-aggregate register-return exceptions.
 `crt0` performs static initialization without relying on an initialized C
 stack, then:
 
-1. sets `SP = max(256, static_end)`, `LCL = 0`, and `ARG = 0`;
+1. sets `SP = max(256, static_end)` and `LCL = 0`;
 2. initializes `libhack` allocator and text-cursor state;
 3. does not clear screen MMIO implicitly;
 4. calls `int main(void)` through the normal ABI;
@@ -353,12 +355,21 @@ program state and are not guaranteed initialized.
 - C external names are case-sensitive and emitted unchanged when valid Hack
   assembler symbols.
 - File-scope `static` symbols receive a deterministic translation-unit prefix.
-- Compiler/runtime labels use a reserved `__hack_` prefix.
+- Compiler/runtime labels and private helper symbols use the reserved
+  `__hack_` prefix. Compiler-generated block copies, aggregate initialization,
+  and zero-fill MUST use inline code or private helpers, not calls to public
+  library names such as `memcpy`.
 - Duplicate strong definitions, unresolved external references, invalid
   relocations, static-RAM overflow, and ROM overflow are hard link/assembly
   errors.
+- C89 standard-library identifiers remain reserved for external linkage even
+  when the conforming freestanding headers do not declare or provide the
+  corresponding hosted facilities. `libhack` exports selected standard-named
+  functions with their specified C89 semantics; defining a user function with
+  one of those names is outside the strictly conforming profile. Supporting
+  such overrides, if desired, is a documented toolchain extension. The linker
+  SHOULD support selective archive extraction of runtime helpers to avoid
+  including unreferenced code and to control ROM use; duplicate strong
+  definitions among user objects remain errors.
 - Function-pointer relocations apply the `+1` encoding after the ROM address is
   resolved.
-
- All other selected console behavior is
-  specified there.
