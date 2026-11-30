@@ -106,14 +106,45 @@ def assemble(lines, filename='<input>'):
     def err(lineno, msg, raw):
         errors.append((lineno, '%s:%d: error: %s\n    %s' % (filename, lineno, msg, raw.strip())))
 
-    # ---- pass 1: labels -------------------------------------------------
-    items = []          # (lineno, raw, code)
+    # ---- pass 1: labels and RAM declarations ---------------------------
+    items = []          # (lineno, raw, (kind, payload))
     labels = {}
+    ram_decls = {}
     pc = 0
     for lineno, raw in enumerate(lines, 1):
-        code = ''.join(raw.split('//', 1)[0].split())
-        if not code:
+        text = raw.split('//', 1)[0].strip()
+        if not text:
             continue
+        if text.startswith('.'):
+            parts = text.split()
+            directive = parts[0]
+            if directive == '.var':
+                if len(parts) not in (3, 4) or not SYMBOL_RE.fullmatch(parts[1]):
+                    err(lineno, "expected '.var SYMBOL WORDS [global|static]'", raw)
+                    continue
+                if len(parts) == 4 and parts[3] not in ('global', 'static'):
+                    err(lineno, "RAM scope must be 'global' or 'static'", raw)
+                    continue
+                try:
+                    size = int(parts[2], 10)
+                except ValueError:
+                    size = 0
+                if size <= 0:
+                    err(lineno, "RAM declaration size must be a positive integer", raw)
+                    continue
+                name = parts[1]
+                if name in ram_decls:
+                    err(lineno, "RAM symbol '%s' already declared (line %d)"
+                        % (name, ram_decls[name][1]), raw)
+                    continue
+                ram_decls[name] = (size, lineno)
+                items.append((lineno, raw, ('var', (name, size))))
+            elif directive in ('.init', '.zero', '.reloc', '.func', '.local'):
+                items.append((lineno, raw, ('directive', directive)))
+            else:
+                err(lineno, "unsupported assembler directive '%s'" % directive, raw)
+            continue
+        code = ''.join(text.split())
         if code.startswith('('):
             m = re.fullmatch(r'\(([^()]*)\)', code)
             if not m or not SYMBOL_RE.match(m.group(1)):
@@ -136,10 +167,27 @@ def assemble(lines, filename='<input>'):
     rows = []
     variables = {}
     next_var = 16
+    for lineno, raw, (kind, payload) in items:
+        if kind != 'var':
+            continue
+        name, size = payload
+        if name in labels or name in PREDEF:
+            err(lineno, "RAM symbol '%s' collides with a label or predefined symbol"
+                % name, raw)
+            continue
+        if next_var + size > 256:
+            err(lineno, "static RAM for '%s' reaches RAM[256] reserved for the stack"
+                % name, raw)
+            continue
+        variables[name] = next_var
+        next_var += size
+
     addr = 0
     for lineno, raw, (kind, payload) in items:
         if kind == 'label':
             rows.append(('label', payload))
+            continue
+        if kind in ('var', 'directive'):
             continue
         code = payload
         try:

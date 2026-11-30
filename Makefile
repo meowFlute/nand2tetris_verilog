@@ -34,6 +34,10 @@ ys_read    = read_verilog -lib $(NAND_SRC); \
 # --- Simulation --------------------------------------------------------------
 all: $(SIM_BINARIES)
 
+test:
+	$(MAKE) -C emulator test
+	python3 -m unittest discover -s toolchain/tests -v
+
 # Only the testbench is named; iverilog pulls in what it needs via -y.
 # Depends on all RTL for simplicity (cheap at this scale).
 $(BUILD_DIR)/%: $(TEST_ROOT)/%.v $(RTL_SRCS)
@@ -88,6 +92,7 @@ synth: stats
 help:
 	@echo "make                 build all testbenches"
 	@echo "make run [CHAPTER=n] build and run one chapter (picklist if omitted)"
+	@echo "make test            run emulator and local vbcc-Hack integration tests"
 	@echo "make stats           NAND count for every module (no GUI)"
 	@echo "make show [TOP=m]    schematic for one module (picklist if omitted)"
 	@echo "make svg [TOP=m]     write build/<m>.svg (picklist if omitted)"
@@ -96,4 +101,4 @@ help:
 clean:
 	rm -rf $(BUILD_DIR) *.vcd
 
-.PHONY: all run stats show svg synth help clean
+.PHONY: all run test stats show svg synth help clean

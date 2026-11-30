@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Compile and link C translation units with the local vbcc Hack prototype."""
+
+import argparse
+import hashlib
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPILER = ROOT / "toolchain" / "bin" / "vbcc-hack"
+ASSEMBLER = ROOT / "scripts" / "hackasm.py"
+
+STARTUP = """\
+@256
+D=A
+@SP
+M=D
+@0
+D=A
+@LCL
+M=D
+@13
+M=D
+"""
+ENTRY = """\
+@HALT
+D=A
+@SP
+A=M
+M=D
+@SP
+M=M+1
+@main
+0;JMP
+"""
+HALT = """\
+(HALT)
+@HALT
+0;JMP
+"""
+
+META = re.compile(
+    r"^\s*\.(var|init|zero|reloc|func|local)\b(?:\s+(.*?))?\s*$"
+)
+SYMBOL_CHARS = r"A-Za-z0-9_.$:"
+
+
+def _static_symbol_name(prefix, name):
+    return f"{prefix}_{name}"
+
+
+def _replace_symbols(line, names):
+    if not names:
+        return line
+    pattern = re.compile(
+        r"(?<![" + SYMBOL_CHARS + r"])("
+        + "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+        + r")(?![" + SYMBOL_CHARS + r"])"
+    )
+    return pattern.sub(lambda match: names[match.group(0)], line)
+
+
+def compile_unit(source, include_dirs=None, defines=None):
+    include_dirs = include_dirs or []
+    defines = defines or []
+    compiler_args = [
+        str(COMPILER),
+        "-quiet",
+        "-o=/dev/stdout",
+    ]
+    for include_dir in include_dirs:
+        compiler_args.append(f"-I{include_dir}")
+    for define in defines:
+        compiler_args.append(f"-D{define}")
+    compiler_args.append(str(source))
+    result = subprocess.run(
+        compiler_args,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        if result.stderr:
+            sys.stderr.write(result.stderr)
+        raise ValueError(f"vbcc failed to compile {source}")
+    return result.stdout
+
+
+def collect_unit(assembly, source):
+    unit_id = hashlib.sha256(str(source.resolve()).encode()).hexdigest()[:10]
+    prefix = "__hu" + unit_id
+    vars_found = []
+    initializers = []
+    local_names = set()
+    functions = {}
+    source_lines = []
+
+    for line in assembly.splitlines():
+        match = META.match(line)
+        if not match:
+            source_lines.append(line)
+            continue
+        directive, args_text = match.groups()
+        args = (args_text or "").split()
+        if directive == "var":
+            if len(args) not in (2, 3):
+                raise ValueError(f"{source}: malformed .var directive: {line}")
+            name, size = args[:2]
+            scope = args[2] if len(args) == 3 else "global"
+            if scope not in ("static", "global"):
+                raise ValueError(f"{source}: unknown .var scope: {scope}")
+            if scope == "static":
+                local_names.add(name)
+            vars_found.append((name, int(size, 10), scope))
+        elif directive == "init":
+            if len(args) != 3:
+                raise ValueError(f"{source}: malformed .init directive: {line}")
+            initializers.append(("init", args[0], int(args[1]), int(args[2])))
+        elif directive == "zero":
+            if len(args) != 3:
+                raise ValueError(f"{source}: malformed .zero directive: {line}")
+            initializers.append(("zero", args[0], int(args[1]), int(args[2])))
+        elif directive == "reloc":
+            if len(args) != 4:
+                raise ValueError(f"{source}: malformed .reloc directive: {line}")
+            initializers.append(
+                ("reloc", args[0], int(args[1]), args[2], int(args[3]))
+            )
+        elif directive == "func":
+            if len(args) != 2 or args[1] not in ("global", "static"):
+                raise ValueError(f"{source}: malformed .func directive: {line}")
+            functions[args[0]] = args[1]
+            if args[1] == "static":
+                local_names.add(args[0])
+        elif directive == "local":
+            if len(args) != 1:
+                raise ValueError(f"{source}: malformed .local directive: {line}")
+            local_names.add(args[0])
+
+    # Backend-generated labels are local to a compilation unit as well.
+    for line in source_lines:
+        label = re.match(r"\s*\(([^()]+)\)\s*$", line)
+        if label:
+            name = label.group(1)
+            if re.fullmatch(r"L\d+", name) or name.startswith("__h"):
+                local_names.add(name)
+
+    symbol_map = {
+        name: _static_symbol_name(prefix, name)
+        for name in local_names
+    }
+
+    code = "\n".join(_replace_symbols(line, symbol_map) for line in source_lines)
+    if code and not code.endswith("\n"):
+        code += "\n"
+
+    rewritten_vars = [
+        (symbol_map.get(name, name), size)
+        for name, size, _scope in vars_found
+    ]
+    rewritten_initializers = []
+    for item in initializers:
+        if item[0] == "reloc":
+            kind, target, offset, value, addend = item
+            rewritten_initializers.append(
+                (kind, symbol_map.get(target, target), offset,
+                 symbol_map.get(value, value), addend)
+            )
+        else:
+            kind, target, offset, value = item
+            rewritten_initializers.append(
+                (kind, symbol_map.get(target, target), offset, value)
+            )
+    rewritten_functions = {
+        symbol_map.get(name, name): scope
+        for name, scope in functions.items()
+    }
+    return rewritten_vars, rewritten_initializers, code, rewritten_functions
+
+
+def _address_adjustment(offset):
+    if offset > 0:
+        return f"@{offset}\nD=D+A\n"
+    if offset < 0:
+        return f"@{-offset}\nD=D-A\n"
+    return ""
+
+
+def _constant_code(value):
+    bits = value & 0xFFFF
+    if bits < 0x8000:
+        return f"@{bits}\nD=A\n"
+    return f"@{(~bits) & 0xFFFF}\nD=A\nD=!D\n"
+
+
+def _store_to_ram(symbol, offset, value_code):
+    return (
+        value_code
+        + "@R14\nM=D\n"
+        + f"@{symbol}\nD=A\n"
+        + _address_adjustment(offset)
+        + "@R15\nM=D\n@R14\nD=M\n@R15\nA=M\nM=D\n"
+    )
+
+
+def initialization_code(initializers):
+    code = []
+    for item in initializers:
+        if item[0] == "init":
+            _, symbol, offset, value = item
+            code.append(_store_to_ram(symbol, offset, _constant_code(value)))
+        elif item[0] == "zero":
+            _, symbol, offset, words = item
+            if words < 0:
+                raise ValueError("negative global zero-fill size")
+            for index in range(words):
+                code.append(_store_to_ram(
+                    symbol, offset + index, _constant_code(0)
+                ))
+        else:
+            _, symbol, offset, target, addend = item
+            code.append(
+                f"@{target}\nD=A\n"
+                + _address_adjustment(addend)
+                + "@R14\nM=D\n"
+                + f"@{symbol}\nD=A\n"
+                + _address_adjustment(offset)
+                + "@R15\nM=D\n@R14\nD=M\n@R15\nA=M\nM=D\n"
+            )
+    return "".join(code)
+
+
+def check_linked_symbols(assembly, variables):
+    labels = {
+        match.group(1)
+        for match in re.finditer(r"(?m)^\s*\(([^()]+)\)\s*$", assembly)
+    }
+    known = labels | {name for name, _size in variables}
+    known |= {
+        "SP", "LCL", "ARG", "THIS", "THAT", "SCREEN", "KBD",
+        *(f"R{index}" for index in range(16)),
+    }
+    for lineno, line in enumerate(assembly.splitlines(), 1):
+        instruction = line.split("//", 1)[0].strip()
+        if not instruction.startswith("@"):
+            continue
+        symbol = instruction[1:]
+        if symbol.isascii() and symbol.isdigit():
+            continue
+        if symbol not in known:
+            raise ValueError(f"unresolved symbol '{symbol}' at linked line {lineno}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sources", nargs="+", help="C source files")
+    parser.add_argument("-o", "--output", required=True, help="output Hack ROM file")
+    parser.add_argument("-I", "--include", action="append", default=[],
+                        help="add an include search directory")
+    parser.add_argument("-D", "--define", action="append", default=[],
+                        help="define a preprocessor macro")
+    parser.add_argument("-c", "--compile-only", action="store_true",
+                        help="compile one source to an assembly object")
+    args = parser.parse_args()
+    if not COMPILER.is_file():
+        parser.error(f"local vbcc Hack binary is missing: {COMPILER}")
+
+    output = Path(args.output).resolve()
+    all_vars = []
+    all_initializers = []
+    all_functions = {}
+    units = []
+    include_dirs = [str(Path(path).resolve()) for path in args.include]
+    if args.compile_only:
+        if len(args.sources) != 1:
+            parser.error("-c accepts exactly one source file")
+        source = Path(args.sources[0]).resolve()
+        assembly = compile_unit(source, include_dirs, args.define)
+        output.write_text(assembly)
+        return 0
+    for source_arg in args.sources:
+        source = Path(source_arg).resolve()
+        if source.suffix.lower() in (".o", ".hackobj", ".obj"):
+            assembly = source.read_text()
+        else:
+            assembly = compile_unit(source, include_dirs, args.define)
+        var_decls, initializers, code, functions = collect_unit(assembly, source)
+        all_vars.extend(var_decls)
+        all_initializers.extend(initializers)
+        all_functions.update(functions)
+        units.append(code)
+
+    if all_functions.get("main") != "global":
+        raise ValueError("no externally visible main function was defined")
+    declarations = "".join(
+        f".var {symbol} {size}\n" for symbol, size in all_vars
+    )
+    linked_assembly = (
+        declarations
+        + STARTUP
+        + initialization_code(all_initializers)
+        + ENTRY
+        + "".join(units)
+        + HALT
+    )
+    check_linked_symbols(linked_assembly, all_vars)
+    subprocess.run(
+        [
+            sys.executable,
+            str(ASSEMBLER),
+            "asm",
+            "-",
+            "-o",
+            str(output),
+            "-g",
+        ],
+        input=linked_assembly,
+        check=True,
+        text=True,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"hack-cc: {error}", file=sys.stderr)
+        raise SystemExit(1)
