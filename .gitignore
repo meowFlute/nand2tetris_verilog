@@ -8,3 +8,4 @@ emulator/hackdbg
 AGENTS.md
 *.json
 toolchain/bin/*
+*.pat

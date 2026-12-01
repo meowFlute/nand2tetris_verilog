@@ -1,6 +1,6 @@
 /* hackemu -- headless Hack emulator: run a program, trace it, inspect RAM.
  *
- *   hackemu [options] prog.hack
+ *   hackemu [options] [--binary] prog.hack|prog.bin
  *
  * Exit status: 0 halted (infinite-loop idiom), 1 usage/IO error, 2 cycle limit,
  *              3 breakpoint, 4 ran past end of program, 5 invalid instruction,
@@ -25,8 +25,9 @@ typedef struct { unsigned long long cycle; uint16_t code; } KeyEvent;
 static void usage(FILE *out)
 {
     fputs(
-"usage: hackemu [options] prog.hack\n"
+"usage: hackemu [options] [--binary] prog.hack|prog.bin\n"
 "\n"
+"  -B, --binary         load a raw big-endian binary image of 16-bit words\n"
 "  -n, --max-cycles N   stop after N instructions (default 1000000)\n"
 "  -m, --map FILE       debug map from `hackasm.py asm -g` (symbols, source lines)\n"
 "  -r, --ram A=V        set RAM before running; A is a number, R0-R15, SP, LCL, ARG,\n"
@@ -126,6 +127,7 @@ int main(int argc, char **argv)
         {"key", required_argument, 0, 'k'},        {"key-at", required_argument, 0, 'K'},
         {"trace", no_argument, 0, 't'},
         {"dump", required_argument, 0, 'd'},       {"pbm", required_argument, 0, 'p'},
+        {"binary", no_argument, 0, 'B'},
         {"help", no_argument, 0, 'h'},             {0, 0, 0, 0},
     };
     enum { MAXOPT = 64 };
@@ -135,11 +137,12 @@ int main(int argc, char **argv)
     const char *mapfile = NULL, *pbm = NULL;
     unsigned long long max_cycles = 1000000;
     long key = 0;
-    bool trace = false;
+    bool trace = false, binary = false;
 
     int c;
-    while ((c = getopt_long(argc, argv, "n:m:r:b:k:K:td:p:h", longopts, NULL)) != -1) {
+    while ((c = getopt_long(argc, argv, "Bn:m:r:b:k:K:td:p:h", longopts, NULL)) != -1) {
         switch (c) {
+        case 'B': binary = true; break;
         case 'n': max_cycles = strtoull(optarg, NULL, 10); break;
         case 'm': mapfile = optarg; break;
         case 'r': if (nram < MAXOPT) rams[nram++] = optarg; break;
@@ -169,7 +172,9 @@ int main(int argc, char **argv)
     char err[512];
     Hack *h = hack_new(NULL);
     if (!h) { fputs("out of memory\n", stderr); return RC_USAGE; }
-    if (hack_load_file(h, argv[optind], err, sizeof err) < 0) { fprintf(stderr, "error: %s\n", err); return RC_USAGE; }
+    int loaded = binary ? hack_load_binary_file(h, argv[optind], err, sizeof err)
+                        : hack_load_file(h, argv[optind], err, sizeof err);
+    if (loaded < 0) { fprintf(stderr, "error: %s\n", err); return RC_USAGE; }
     if (mapfile && !(map = hackmap_load(mapfile, err, sizeof err))) { fprintf(stderr, "error: %s\n", err); return RC_USAGE; }
 
     for (int i = 0; i < nram; i++) {

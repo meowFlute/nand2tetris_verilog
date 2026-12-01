@@ -39,6 +39,7 @@ RC_HALT, RC_USAGE, RC_MAX, RC_BREAK, RC_END, RC_BADINS, RC_BADADDR = range(7)
 
 TMP = None
 PROGS = {}
+BIN_PROGS = {}
 
 
 # ---------------------------------------------------------------- helpers --
@@ -60,6 +61,17 @@ def emu(prog, *args):
     """Run hackemu on a program; returns a Result."""
     cmd = [EMU] + [str(a) for a in args] + [prog]
     return Result(subprocess.run(cmd, capture_output=True, text=True))
+
+
+def emu_program(prog, *args):
+    """Run a text or raw binary program using its matching loader."""
+    if prog.endswith('.bin'):
+        args = ('--binary',) + args
+    return emu(prog, *args)
+
+
+def program_variants(name):
+    return (PROGS[name], BIN_PROGS[name])
 
 
 def assemble(asm_path, name, debug=True):
@@ -114,6 +126,8 @@ def setUpModule():
     TMP = tempfile.mkdtemp(prefix='hackemu-test-')
     for name in ('Mult', 'Fill', 'semantics'):
         PROGS[name] = assemble(os.path.join(HERE, name + '.asm'), name)
+    for name in ('Mult', 'Fill'):
+        BIN_PROGS[name] = os.path.abspath(os.path.join(HERE, name + '.bin'))
 
 
 def tearDownModule():
@@ -125,21 +139,26 @@ def tearDownModule():
 class MultTests(unittest.TestCase):
     def test_products(self):
         for a, b in [(3, 4), (0, 5), (7, 0), (12, 12), (1, 100), (-3, 5), (200, 150)]:
-            with self.subTest(a=a, b=b):
-                r = emu(PROGS['Mult'], '-m', PROGS['Mult'] + '.map',
-                        '-r', 'R0=%d' % a, '-r', 'R1=%d' % b, '-d', 'R2')
-                self.assertEqual(r.rc, RC_HALT, r.err)
-                self.assertEqual(r.ram[2], signed(a * b))
+            for prog in program_variants('Mult'):
+                with self.subTest(program=os.path.basename(prog), a=a, b=b):
+                    r = emu_program(prog, '-m', PROGS['Mult'] + '.map',
+                                    '-r', 'R0=%d' % a, '-r', 'R1=%d' % b, '-d', 'R2')
+                    self.assertEqual(r.rc, RC_HALT, r.err)
+                    self.assertEqual(r.ram[2], signed(a * b))
 
     def test_inputs_are_preserved(self):
-        r = emu(PROGS['Mult'], '-r', 'R0=9', '-r', 'R1=6', '-d', 'R0:2')
-        self.assertEqual((r.ram[0], r.ram[1], r.ram[2]), (9, 6, 54))
+        for prog in program_variants('Mult'):
+            with self.subTest(program=os.path.basename(prog)):
+                r = emu_program(prog, '-r', 'R0=9', '-r', 'R1=6', '-d', 'R0:2')
+                self.assertEqual((r.ram[0], r.ram[1], r.ram[2]), (9, 6, 54))
 
     def test_cycle_count_is_deterministic(self):
         # 3*4 always costs the same number of instructions; guards against
         # accidental changes to step()/halt detection
-        r = emu(PROGS['Mult'], '-r', 'R0=3', '-r', 'R1=4')
-        self.assertEqual((r.rc, r.cycles), (RC_HALT, 68), r.err)
+        for prog in program_variants('Mult'):
+            with self.subTest(program=os.path.basename(prog)):
+                r = emu_program(prog, '-r', 'R0=3', '-r', 'R1=4')
+                self.assertEqual((r.rc, r.cycles), (RC_HALT, 68), r.err)
 
 
 class ScreenMixin:
@@ -161,50 +180,65 @@ class FillTests(ScreenMixin, unittest.TestCase):
     def setUpClass(cls):
         cls.MAP = PROGS['Fill'] + '.map'
 
-    def fill(self, *args):
-        return emu(PROGS['Fill'], '-m', self.MAP, '-d', 'SCREEN:24575',
-                   '-d', 'ARG', '-d', 'curr_address', *args)
+    def fill(self, prog, *args):
+        return emu_program(prog, '-m', self.MAP, '-d', 'SCREEN:24575',
+                           '-d', 'ARG', '-d', 'curr_address', *args)
 
     def test_pass_length(self):
-        r = self.fill('-k', 1, '-b', 'LOOP', '-n', 1000000)
-        self.assertEqual((r.rc, r.pc, r.cycles), (RC_BREAK, 0, self.PASS), r.err)
+        for prog in program_variants('Fill'):
+            with self.subTest(program=os.path.basename(prog)):
+                r = self.fill(prog, '-k', 1, '-b', 'LOOP', '-n', 1000000)
+                self.assertEqual((r.rc, r.pc, r.cycles), (RC_BREAK, 0, self.PASS), r.err)
 
     def test_key_blackens_the_whole_screen(self):
-        r = self.fill('-k', 65, '-b', 'LOOP', '-d', 'KBD')
-        self.assertScreen(r, 0xFFFF)
-        self.assertEqual(r.ram[2], -1)                # ARG = value being written
-        self.assertEqual(r.ram[16], KBD)              # curr_address stopped at KBD
-        self.assertEqual(r.ram[KBD], 65)              # program never touches the keyboard
+        for prog in program_variants('Fill'):
+            with self.subTest(program=os.path.basename(prog)):
+                r = self.fill(prog, '-k', 65, '-b', 'LOOP', '-d', 'KBD')
+                self.assertScreen(r, 0xFFFF)
+                self.assertEqual(r.ram[2], -1)        # ARG = value being written
+                self.assertEqual(r.ram[16], KBD)      # curr_address stopped at KBD
+                self.assertEqual(r.ram[KBD], 65)      # program never touches the keyboard
 
     def test_no_key_clears_a_dirty_screen(self):
         # first, middle and last word, so an off-by-one at either end would show
-        r = self.fill('-r', 'SCREEN=-1', '-r', '20000=0x1234', '-r', '24575=-1', '-b', 'LOOP')
-        self.assertEqual(r.rc, RC_BREAK, r.err)
-        self.assertScreen(r, 0)
-        self.assertEqual(r.ram[2], 0)
-        self.assertEqual(r.ram[16], KBD)
+        for prog in program_variants('Fill'):
+            with self.subTest(program=os.path.basename(prog)):
+                r = self.fill(prog, '-r', 'SCREEN=-1', '-r', '20000=0x1234',
+                              '-r', '24575=-1', '-b', 'LOOP')
+                self.assertEqual(r.rc, RC_BREAK, r.err)
+                self.assertScreen(r, 0)
+                self.assertEqual(r.ram[2], 0)
+                self.assertEqual(r.ram[16], KBD)
 
     def test_partial_fill_progress(self):
         k = 100                                       # words written so far
-        r = self.fill('-k', 1, '-n', 14 + 15 * k)
-        self.assertScreen(r, [0xFFFF] * k + [0] * (SCREEN_WORDS - k))
-        self.assertEqual(r.ram[16], SCREEN + k)
+        for prog in program_variants('Fill'):
+            with self.subTest(program=os.path.basename(prog)):
+                r = self.fill(prog, '-k', 1, '-n', 14 + 15 * k)
+                self.assertScreen(r, [0xFFFF] * k + [0] * (SCREEN_WORDS - k))
+                self.assertEqual(r.ram[16], SCREEN + k)
 
     def test_press_after_start_blackens_on_a_later_pass(self):
-        r = self.fill('-K', '5000=65', '-n', 2 * self.PASS)
-        self.assertEqual(r.rc, RC_MAX)
-        self.assertScreen(r, 0xFFFF)
+        for prog in program_variants('Fill'):
+            with self.subTest(program=os.path.basename(prog)):
+                r = self.fill(prog, '-K', '5000=65', '-n', 2 * self.PASS)
+                self.assertEqual(r.rc, RC_MAX)
+                self.assertScreen(r, 0xFFFF)
 
     def test_release_clears_on_a_later_pass(self):
-        r = self.fill('-k', 65, '-K', '1000=0', '-n', 3 * self.PASS)
-        self.assertScreen(r, 0)
-        self.assertEqual(r.ram[2], 0)
+        for prog in program_variants('Fill'):
+            with self.subTest(program=os.path.basename(prog)):
+                r = self.fill(prog, '-k', 65, '-K', '1000=0', '-n', 3 * self.PASS)
+                self.assertScreen(r, 0)
+                self.assertEqual(r.ram[2], 0)
 
     def test_key_is_only_sampled_between_passes(self):
         # released at cycle 1000, but the first pass was already painting black
-        r = self.fill('-k', 65, '-K', '1000=0', '-b', 'LOOP')
-        self.assertEqual(r.cycles, self.PASS)
-        self.assertScreen(r, 0xFFFF)
+        for prog in program_variants('Fill'):
+            with self.subTest(program=os.path.basename(prog)):
+                r = self.fill(prog, '-k', 65, '-K', '1000=0', '-b', 'LOOP')
+                self.assertEqual(r.cycles, self.PASS)
+                self.assertScreen(r, 0xFFFF)
 
 
 class SemanticsTests(unittest.TestCase):
@@ -286,6 +320,50 @@ class JumpTests(unittest.TestCase):
 # ----------------------------------------------------- loader / map / CLI --
 
 class LoaderTests(unittest.TestCase):
+    def test_assembler_writes_vasm_compatible_binary(self):
+        path = os.path.join(TMP, 'Mult.python.bin')
+        source = os.path.join(ROOT, '..', 'src', 'chapter_4', 'Mult.asm')
+        p = subprocess.run([sys.executable, HACKASM, 'asm', source,
+                           '-Fbin', '-o', path], capture_output=True)
+        self.assertEqual(p.returncode, 0, p.stderr.decode())
+        with open(path, 'rb') as f:
+            actual = f.read()
+        expected = b''.join(int(line, 2).to_bytes(2, 'big')
+                            for line in read_text(PROGS['Mult']).splitlines())
+        self.assertEqual(actual, expected)
+
+    def test_disassembles_raw_binary(self):
+        ascii_result = subprocess.run(
+            [sys.executable, HACKASM, 'dis', PROGS['Mult'], '--asm'],
+            capture_output=True, text=True)
+        binary_result = subprocess.run(
+            [sys.executable, HACKASM, 'dis', BIN_PROGS['Mult'],
+             '-Fbin', '--asm'], capture_output=True, text=True)
+        self.assertEqual(ascii_result.returncode, 0, ascii_result.stderr)
+        self.assertEqual(binary_result.returncode, 0, binary_result.stderr)
+        self.assertEqual(binary_result.stdout, ascii_result.stdout)
+
+    def test_dis_rejects_odd_sized_binary(self):
+        path = os.path.join(TMP, 'odd-sized.bin')
+        with open(path, 'wb') as f:
+            f.write(b'\x00')
+        result = subprocess.run(
+            [sys.executable, HACKASM, 'dis', path, '-Fbin'],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('odd byte count', result.stderr)
+
+    def test_repository_binary_images_match_assembly(self):
+        for name in ('Mult', 'Fill'):
+            with self.subTest(program=name):
+                with open(BIN_PROGS[name], 'rb') as f:
+                    raw = f.read()
+                self.assertEqual(len(raw) % 2, 0)
+                actual = [int.from_bytes(raw[i:i + 2], 'big')
+                          for i in range(0, len(raw), 2)]
+                expected = [int(line, 2) for line in read_text(PROGS[name]).splitlines()]
+                self.assertEqual(actual, expected)
+
     def test_loads_disassembler_output(self):
         for flags in ([], ['-S'], ['--no-addr'], ['-X', '-S'], ['--labels', 'sym', '-r']):
             with self.subTest(flags=flags):
@@ -307,6 +385,29 @@ class LoaderTests(unittest.TestCase):
 
     def test_missing_file(self):
         self.assertEqual(emu(os.path.join(TMP, 'nope.hack')).rc, RC_USAGE)
+
+    def test_binary_short_option(self):
+        path = os.path.join(TMP, 'short_option.bin')
+        with open(path, 'wb') as f:
+            f.write(bytes((0x00, 0x01, 0xEA, 0x87)))  # @1; 0;JMP
+        r = emu(path, '-B')
+        self.assertEqual((r.rc, r.cycles), (RC_HALT, 2), r.err)
+
+    def test_binary_rejects_odd_byte_count(self):
+        path = os.path.join(TMP, 'odd.bin')
+        with open(path, 'wb') as f:
+            f.write(b'\x00')
+        r = emu(path, '--binary')
+        self.assertEqual(r.rc, RC_USAGE)
+        self.assertIn('odd byte count', r.err)
+
+    def test_binary_rejects_oversized_program(self):
+        path = os.path.join(TMP, 'too_many_words.bin')
+        with open(path, 'wb') as f:
+            f.truncate(2 * (32768 + 1))
+        r = emu(path, '--binary')
+        self.assertEqual(r.rc, RC_USAGE)
+        self.assertIn('program exceeds 32768 instructions', r.err)
 
 
 class MapTests(unittest.TestCase):
@@ -372,6 +473,7 @@ class CliTests(unittest.TestCase):
         p = subprocess.run([EMU, '--help'], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0)
         self.assertIn('--key-at', p.stdout)
+        self.assertIn('--binary', p.stdout)
 
     def test_pbm_output(self):
         asm = os.path.join(TMP, 'pbm.asm')

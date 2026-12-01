@@ -100,6 +100,44 @@ int hack_load_file(Hack *h, const char *path, char *err, size_t errlen)
     return (int)n;
 }
 
+int hack_load_binary_file(Hack *h, const char *path, char *err, size_t errlen)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { snprintf(err, errlen, "%s: %s", path, strerror(errno)); return -1; }
+
+    static uint16_t tmp[HACK_ROM_WORDS];
+    uint8_t bytes[2];
+    uint32_t n = 0;
+    for (;;) {
+        size_t got = fread(bytes, 1, sizeof bytes, f);
+        if (got == 0) {
+            if (ferror(f)) {
+                snprintf(err, errlen, "%s: read error", path);
+                fclose(f);
+                return -1;
+            }
+            break;
+        }
+        if (n >= HACK_ROM_WORDS) {
+            snprintf(err, errlen, "%s: program exceeds %d instructions",
+                     path, HACK_ROM_WORDS);
+            fclose(f);
+            return -1;
+        }
+        if (got != sizeof bytes) {
+            snprintf(err, errlen, "%s: odd byte count; expected 16-bit words", path);
+            fclose(f);
+            return -1;
+        }
+        tmp[n++] = (uint16_t)(((uint16_t)bytes[0] << 8) | bytes[1]);
+    }
+    fclose(f);
+    memset(h->rom, 0, sizeof h->rom);
+    memcpy(h->rom, tmp, n * sizeof tmp[0]);
+    h->rom_len = n;
+    return (int)n;
+}
+
 /* The Hack ALU, as the six control bits zx nx zy ny f no (c1..c6). */
 static inline uint16_t alu(uint16_t x, uint16_t y, unsigned c)
 {

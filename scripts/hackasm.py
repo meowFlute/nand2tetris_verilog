@@ -2,8 +2,8 @@
 """
 hackasm.py -- assembler and disassembler for the Hack machine language.
 
-  hackasm.py asm  prog.asm  [-o prog.hack] [--listing] [--symbols]
-  hackasm.py dis  prog.hack [-o prog.hack.dis] [options]
+  hackasm.py asm  prog.asm  [-F hack|bin] [-o prog.hack] [--listing] [--symbols]
+  hackasm.py dis  prog.hack [-F hack|bin] [-o prog.hack.dis] [options]
 
 Use '-' as the input file to read from stdin.  Output goes to stdout unless
 -o is given.  Run `hackasm.py asm -h` / `hackasm.py dis -h` for all options.
@@ -268,6 +268,16 @@ def parse_binary(lines, filename='<input>'):
     return words, errors
 
 
+def parse_binary_bytes(data, filename='<input>'):
+    """Parse raw big-endian 16-bit Hack words."""
+    if len(data) % 2:
+        return [], ['%s: error: raw binary has odd byte count (%d)'
+                    % (filename, len(data))]
+    words = [int.from_bytes(data[i:i + 2], byteorder='big')
+             for i in range(0, len(data), 2)]
+    return words, []
+
+
 _COLORS = {'addr': '2', 'op': '35', 'val': '36', 'abit': '33',
            'comp': '32', 'dest': '34', 'jump': '31', 'cmt': '2', 'label': '1;33'}
 
@@ -358,6 +368,13 @@ def _read(path):
         return f.read().splitlines()
 
 
+def _read_bytes(path):
+    if path == '-':
+        return sys.stdin.buffer.read()
+    with open(path, 'rb') as f:
+        return f.read()
+
+
 def _write(lines, path):
     text = '\n'.join(lines) + ('\n' if lines else '')
     if path:
@@ -365,6 +382,15 @@ def _write(lines, path):
             f.write(text)
     else:
         sys.stdout.write(text)
+
+
+def _write_binary(words, path):
+    data = b''.join(word.to_bytes(2, byteorder='big') for word in words)
+    if path:
+        with open(path, 'wb') as f:
+            f.write(data)
+    else:
+        sys.stdout.buffer.write(data)
 
 
 def _fmt_addr(i, width, hexa):
@@ -398,6 +424,10 @@ def write_map(path, src_path, rows, labels, variables):
 
 
 def cmd_asm(args):
+    if args.format == 'bin' and args.listing:
+        print('error: --listing cannot be combined with -Fbin', file=sys.stderr)
+        return 1
+
     src = _read(args.input)
     name = 'stdin' if args.input == '-' else args.input
     rows, labels, variables, errors = assemble(src, name)
@@ -420,7 +450,11 @@ def cmd_asm(args):
         for k, v in sorted(symbols.items(), key=lambda kv: (kv[1], kv[0])):
             print('%-20s %5d  0x%04X' % (k, v, v), file=sys.stderr)
 
-    if args.listing:
+    if args.format == 'bin':
+        words = [r[2] for r in rows if r[0] == 'instr']
+        _write_binary(words, args.output)
+        return 0
+    elif args.listing:
         n = sum(1 for r in rows if r[0] == 'instr')
         width = max(4, len(('%x' if args.hex_addr else '%d') % max(n, 1)))
         out = []
@@ -439,7 +473,10 @@ def cmd_asm(args):
 
 def cmd_dis(args):
     name = 'stdin' if args.input == '-' else args.input
-    words, errors = parse_binary(_read(args.input), name)
+    if args.format == 'bin':
+        words, errors = parse_binary_bytes(_read_bytes(args.input), name)
+    else:
+        words, errors = parse_binary(_read(args.input), name)
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
@@ -470,9 +507,12 @@ def main(argv=None):
         prog='hackasm.py', description='Hack assembler / disassembler')
     sub = p.add_subparsers(dest='cmd', required=True)
 
-    a = sub.add_parser('asm', help='assemble .asm to ascii binary (.hack)')
+    a = sub.add_parser('asm', help='assemble .asm to ASCII (.hack) or raw binary')
     a.add_argument('input', help="assembly source, or '-' for stdin")
     a.add_argument('-o', '--output', help='output file (default: stdout)')
+    a.add_argument('-F', '--format', choices=('hack', 'bin'), default='hack',
+                   help='output format: ASCII Hack words or raw big-endian binary '
+                        '(default: hack)')
     a.add_argument('-l', '--listing', action='store_true',
                    help='emit an objdump-style listing (addr, binary, source) '
                         'instead of bare binary')
@@ -487,9 +527,12 @@ def main(argv=None):
                    help='write the debug map to FILE (implies --debug)')
     a.set_defaults(func=cmd_asm)
 
-    d = sub.add_parser('dis', help='disassemble ascii binary (.hack)')
-    d.add_argument('input', help="binary file of 16-bit words, or '-' for stdin")
+    d = sub.add_parser('dis', help='disassemble ASCII (.hack) or raw binary')
+    d.add_argument('input', help="input file of 16-bit words, or '-' for stdin")
     d.add_argument('-o', '--output', help='output file (default: stdout)')
+    d.add_argument('-F', '--format', choices=('hack', 'bin'), default='hack',
+                   help='input format: ASCII Hack words or raw big-endian binary '
+                        '(default: hack)')
     d.add_argument('--no-addr', action='store_true', help='omit the address column')
     d.add_argument('-X', '--hex-addr', action='store_true', help='hex addresses')
     d.add_argument('--no-bin', action='store_true', help='omit the binary column')

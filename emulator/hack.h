@@ -61,6 +61,10 @@ void  hack_reset(Hack *h);
  * message in err. */
 int   hack_load_file(Hack *h, const char *path, char *err, size_t errlen);
 
+/* Load a raw big-endian binary image containing consecutive 16-bit words.
+ * Returns the instruction count, or -1 with a message in err. */
+int   hack_load_binary_file(Hack *h, const char *path, char *err, size_t errlen);
+
 /* Execute the instruction at PC.  On an ERR_* status the state is unchanged. */
 HackStatus hack_step(Hack *h);
 
