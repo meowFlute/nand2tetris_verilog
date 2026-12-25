@@ -39,7 +39,8 @@ make stats                  # NAND gates of every module
 make show TOP=alu           # schematic; or make svg TOP=alu
 make update                 # the newest commit of each submodule
 hackcc/scripts/hackasm.py asm Mult.asm -o Mult.hack -g      # -g: debug map
-hackcc/scripts/hack-cc prog.c -o prog.elf && hackemu/emulator/hackdbg prog.elf
+hackcc/scripts/hack-cc prog.c     # every format; prog.asm and prog.hack are for the web IDE
+hackemu/emulator/hackdbg prog.elf
 hackcc/binutils/hack-objcopy prog.elf prog.mem              # then: vvp ... +hex=prog.mem
 ```
 

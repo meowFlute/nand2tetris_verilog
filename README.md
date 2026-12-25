@@ -21,8 +21,11 @@ sudo apt install iverilog yosys gcc make bison flex python3 libncurses-dev libsd
 make -j4 tools              # build all of them
 make -j4 test               # test all of them, and the Verilog
 make -C hackos run          # HackOS in the emulator window
-hackcc/scripts/hack-cc prog.c -o prog.elf && hackemu/emulator/hackdbg prog.elf
+hackcc/scripts/hack-cc prog.c       # prog.hack, .asm, .elf, .hex, .bin, .mem
+hackemu/emulator/hackdbg prog.elf   # debug it
 ```
+
+`prog.asm` and `prog.hack` also run in the [nand2tetris web IDE](https://nand2tetris.github.io/web-ide/).
 
 In a clone made without `--recurse-submodules`, `make tools` fetches them.
 
