@@ -18,7 +18,7 @@ GCC, Python 3.14.
 | `scripts/` | `generate_test.py` (testbench skeletons), `pick_module.sh` |
 | `docs/` | [instruction set](docs/hack_language_spec.md), [hardware](docs/hack_hardware_spec.md) |
 | `vim/` | syntax highlighting for `.hack`, `.hack.dis`, `.hasm` |
-| [`hackcc/`](https://github.com/meowFlute/hackcc) | submodule: C89 compiler, assembler, binutils, [ABI](https://github.com/meowFlute/hackcc/blob/main/toolchain/docs/hack-c89-abi.md) |
+| [`hackcc/`](https://github.com/meowFlute/hackcc) | submodule: C89 and C99 compiler, assembler, binutils, [ABI](https://github.com/meowFlute/hackcc/blob/main/toolchain/docs/hack-c89-abi.md) |
 | [`hackemu/`](https://github.com/meowFlute/hackemu) | submodule: hackemu, hackdbg (terminal debugger), hackgui |
 | [`hackos/`](https://github.com/meowFlute/hackos) | submodule: HackOS |
 | [`hack-games/`](https://github.com/meowFlute/hack-games) | submodule: Invaders, Pong, Hacktris, Snake, 2048, Robots, Chess |
