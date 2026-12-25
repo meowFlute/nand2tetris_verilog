@@ -21,7 +21,7 @@ GCC, Python 3.14.
 | [`hackcc/`](https://github.com/meowFlute/hackcc) | submodule: C89 compiler, assembler, binutils, [ABI](https://github.com/meowFlute/hackcc/blob/main/toolchain/docs/hack-c89-abi.md) |
 | [`hackemu/`](https://github.com/meowFlute/hackemu) | submodule: hackemu, hackdbg (terminal debugger), hackgui |
 | [`hackos/`](https://github.com/meowFlute/hackos) | submodule: HackOS |
-| [`hack-games/`](https://github.com/meowFlute/hack-games) | submodule: Invaders |
+| [`hack-games/`](https://github.com/meowFlute/hack-games) | submodule: Invaders, Pong, Hacktris, Snake, 2048, Robots, Chess |
 
 **Each submodule has its own AGENTS.md. Read that before working in one.** They find each
 other as `../NAME`, or by the variables `HACKCC` and `HACKEMU` that this Makefile exports.

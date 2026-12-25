@@ -12,7 +12,7 @@ It went further off the rails: there is now a C compiler, an emulator with live 
 | [hackcc](https://github.com/meowFlute/hackcc) | C89 compiler, assembler, binutils |
 | [hackemu](https://github.com/meowFlute/hackemu) | emulators: command line, terminal debugger, window with chip diagrams |
 | [hackos](https://github.com/meowFlute/hackos) | shell, files, processes, editor, BASIC |
-| [hack-games](https://github.com/meowFlute/hack-games) | Invaders |
+| [hack-games](https://github.com/meowFlute/hack-games) | Invaders, Pong, Hacktris, Snake, 2048, Robots, Chess |
 
 ```
 git clone --recurse-submodules https://github.com/meowFlute/nand2tetris_verilog.git
