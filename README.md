@@ -5,7 +5,7 @@ nand2tetris in verilog with yosys stats and visualizations!
 Now with a custom TUI-based emulator and debugger! We're going off the rails!
 
 **DOUBLE BONUS**
-It went further off the rails: there is now a C compiler, an emulator with live chip diagrams, an operating system and a game for the Hack computer. Each has a repository of its own, included here as a submodule:
+It went further off the rails: there is now a C compiler, an emulator with live chip diagrams, an operating system and games for the Hack computer. Each has a repository of its own, included here as a submodule:
 
 | | |
 |---|---|
@@ -13,6 +13,10 @@ It went further off the rails: there is now a C compiler, an emulator with live 
 | [hackemu](https://github.com/meowFlute/hackemu) | emulators: command line, terminal debugger, window with chip diagrams |
 | [hackos](https://github.com/meowFlute/hackos) | shell, files, processes, editor, BASIC |
 | [hack-games](https://github.com/meowFlute/hack-games) | Invaders, Pong, Hacktris, Snake, 2048, Robots, Chess |
+
+To write and run programs without building anything, download the compiler and the emulators for Windows, macOS (Apple silicon) or Linux: [hackcc releases](https://github.com/meowFlute/hackcc/releases), [hackemu releases](https://github.com/meowFlute/hackemu/releases).
+
+To build and test all of it, on Linux:
 
 ```
 git clone --recurse-submodules https://github.com/meowFlute/nand2tetris_verilog.git

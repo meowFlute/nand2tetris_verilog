@@ -84,6 +84,8 @@ See [docs/hack_language_spec.md](docs/hack_language_spec.md) for the full ISA ta
 - Commit and push in the submodule first, on its `main` (after `git submodule update` it
   is on no branch: `git checkout main`, `git pull`). Then `git add` the submodule here and commit.
 - Before pushing here: `make -j4 test`, and `git submodule status` must show commits that are pushed.
+- hackcc and hackemu have releases with packages for Linux, macOS and Windows, made by their
+  workflows on GitHub; see *Releases* in their AGENTS.md. This repository has none.
 - hackcc and hackemu share six files; `make test-shared` compares them.
 - An earlier compiler of this project was based on vbcc, whose licence forbids publishing
   modified versions. Never commit vbcc, vasm or vlink code, patches or binaries here or in a
