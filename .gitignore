@@ -3,7 +3,6 @@ build/
 *.vcd
 *__pycache__*
 *.o
-AGENTS.md
 *.json
 toolchain/
 *.pat

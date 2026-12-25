@@ -26,6 +26,8 @@ hackcc/scripts/hack-cc prog.c -o prog.elf && hackemu/emulator/hackdbg prog.elf
 
 In a clone made without `--recurse-submodules`, `make tools` fetches them.
 
+To work on any of it, start with [AGENTS.md](AGENTS.md); each repository has one.
+
 <img width="640" height="380" alt="hackdbg_mult" src="https://github.com/user-attachments/assets/21c50be0-4f63-4e93-84d3-ae7635b59b4a" />
 
 ## Background
