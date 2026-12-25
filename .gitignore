@@ -2,10 +2,8 @@
 build/
 *.vcd
 *__pycache__*
-emulator/*.o
-emulator/hackemu
-emulator/hackdbg
+*.o
 AGENTS.md
 *.json
-toolchain/bin/*
+toolchain/
 *.pat

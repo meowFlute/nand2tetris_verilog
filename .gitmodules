@@ -1,0 +1,12 @@
+[submodule "hackcc"]
+	path = hackcc
+	url = https://github.com/meowFlute/hackcc.git
+[submodule "hackemu"]
+	path = hackemu
+	url = https://github.com/meowFlute/hackemu.git
+[submodule "hackos"]
+	path = hackos
+	url = https://github.com/meowFlute/hackos.git
+[submodule "hack-games"]
+	path = hack-games
+	url = https://github.com/meowFlute/hack-games.git

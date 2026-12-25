@@ -4,6 +4,27 @@ nand2tetris in verilog with yosys stats and visualizations!
 **BONUS**
 Now with a custom TUI-based emulator and debugger! We're going off the rails!
 
+It went further off the rails: there is now a C compiler, an emulator with live chip diagrams, an operating system and a game for the Hack computer. Each has a repository of its own, included here as a submodule:
+
+| | |
+|---|---|
+| [hackcc](https://github.com/meowFlute/hackcc) | C89 compiler, assembler, binutils |
+| [hackemu](https://github.com/meowFlute/hackemu) | emulators: command line, terminal debugger, window with chip diagrams |
+| [hackos](https://github.com/meowFlute/hackos) | shell, files, processes, editor, BASIC |
+| [hack-games](https://github.com/meowFlute/hack-games) | Invaders |
+
+```
+git clone --recurse-submodules https://github.com/meowFlute/nand2tetris_verilog.git
+cd nand2tetris_verilog
+sudo apt install iverilog yosys gcc make bison flex python3 libncurses-dev libsdl2-dev
+make -j4 tools              # build all of them
+make -j4 test               # test all of them, and the Verilog
+make -C hackos run          # HackOS in the emulator window
+hackcc/scripts/hack-cc prog.c -o prog.elf && hackemu/emulator/hackdbg prog.elf
+```
+
+In a clone made without `--recurse-submodules`, `make tools` fetches them.
+
 <img width="640" height="380" alt="hackdbg_mult" src="https://github.com/user-attachments/assets/21c50be0-4f63-4e93-84d3-ae7635b59b4a" />
 
 ## Background

@@ -34,9 +34,56 @@ ys_read    = read_verilog -lib $(NAND_SRC); \
 # --- Simulation --------------------------------------------------------------
 all: $(SIM_BINARIES)
 
-test:
-	$(MAKE) -C emulator test
-	python3 -m unittest discover -s toolchain/tests -v
+# --- Compiler, emulators, operating system, games ----------------------------
+# Repositories of their own, included as git submodules.
+SUBMODULES = hackcc hackemu hackos hack-games
+export HACKCC  = $(CURDIR)/hackcc
+export HACKEMU = $(CURDIR)/hackemu
+export HACK_EMULATOR = $(HACKEMU)/emulator
+export HACK_RTL = $(CURDIR)/$(RTL_ROOT)
+
+hackcc/Makefile:
+	git submodule update --init
+
+hackcc: hackcc/Makefile
+	$(MAKE) -C hackcc
+hackemu: hackcc/Makefile
+	$(MAKE) -C hackemu
+hackos hack-games: hackcc hackemu
+	$(MAKE) -C $@
+tools: $(SUBMODULES)
+
+# The newest commit of each; `git commit` then records them here.
+update:
+	git submodule update --init --remote
+
+# --- Tests -------------------------------------------------------------------
+test: test-rtl test-shared $(SUBMODULES:%=test-%)
+
+# One target for each testbench, so that `make -j4 test-rtl` runs four at a time.
+# test_computer_Fill runs a program for 370,000 cycles, gate by gate: over ten minutes.
+SLOW = $(BUILD_DIR)/chapter_5/test_computer_Fill
+FAST = $(filter-out $(SLOW),$(SIM_BINARIES))
+
+test-rtl: $(FAST:%=%.log)
+	@echo "$(words $(FAST)) Verilog testbenches passed; make test-slow runs $(notdir $(SLOW))"
+
+test-slow: $(SLOW:%=%.log)
+	@echo "$(notdir $(SLOW)) passed"
+
+%.log: %
+	@./$< > $@.tmp 2>&1 && ! grep -q FAIL $@.tmp && grep -q PASS $@.tmp || \
+		{ cat $@.tmp; echo "$< failed"; exit 1; }
+	@mv $@.tmp $@
+
+# hackcc and hackemu both have the code that reads debug information.
+test-shared: hackcc/Makefile
+	@for f in hackelf.c hackelf.h hackmap.c hackmap.h hackvar.c hackvar.h; do \
+		cmp hackcc/binutils/lib/$$f hackemu/emulator/$$f || exit 1; \
+	done
+
+$(SUBMODULES:%=test-%): test-%: tools
+	$(MAKE) -C $* test
 
 # Only the testbench is named; iverilog pulls in what it needs via -y.
 # Depends on all RTL for simplicity (cheap at this scale).
@@ -92,7 +139,11 @@ synth: stats
 help:
 	@echo "make                 build all testbenches"
 	@echo "make run [CHAPTER=n] build and run one chapter (picklist if omitted)"
-	@echo "make test            run emulator and local vbcc-Hack integration tests"
+	@echo "make tools           build the compiler, emulators, HackOS and games (submodules)"
+	@echo "make test            run every test; or make test-rtl, test-hackcc, test-hackemu,"
+	@echo "                     test-hackos, test-hack-games"
+	@echo "make test-slow       the full computer running Fill, gate by gate (over 10 minutes)"
+	@echo "make update          take the newest commit of each submodule"
 	@echo "make stats           NAND count for every module (no GUI)"
 	@echo "make show [TOP=m]    schematic for one module (picklist if omitted)"
 	@echo "make svg [TOP=m]     write build/<m>.svg (picklist if omitted)"
@@ -101,4 +152,4 @@ help:
 clean:
 	rm -rf $(BUILD_DIR) *.vcd
 
-.PHONY: all run test stats show svg synth help clean
+.PHONY: all run tools update test test-rtl test-slow test-shared $(SUBMODULES) $(SUBMODULES:%=test-%) stats show svg synth help clean
