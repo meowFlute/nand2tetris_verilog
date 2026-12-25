@@ -53,9 +53,11 @@ hackos hack-games: hackcc hackemu
 	$(MAKE) -C $@
 tools: $(SUBMODULES)
 
-# The newest commit of each; `git commit` then records them here.
+# The newest commit of each; `git commit` then records them here. Their own submodules
+# (mcu-max in hack-games) stay at the commit that they name.
 update:
 	git submodule update --init --remote
+	git submodule foreach -q 'git submodule update --init'
 
 # --- Tests -------------------------------------------------------------------
 test: test-rtl test-shared $(SUBMODULES:%=test-%)
