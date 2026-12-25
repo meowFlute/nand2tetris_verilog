@@ -4,6 +4,7 @@ nand2tetris in verilog with yosys stats and visualizations!
 **BONUS**
 Now with a custom TUI-based emulator and debugger! We're going off the rails!
 
+**DOUBLE BONUS**
 It went further off the rails: there is now a C compiler, an emulator with live chip diagrams, an operating system and a game for the Hack computer. Each has a repository of its own, included here as a submodule:
 
 | | |
